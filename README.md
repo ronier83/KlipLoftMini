@@ -148,8 +148,9 @@ Store version (the developer can't read it). There are no analytics, crash repor
 The one other connection is link previews: when you copy a link, Mini fetches that page's title and picture
 directly from the site. You can turn this off in Settings › Clips.
 
-Picking a clip copies it; you press <kbd>⌘</kbd> <kbd>V</kbd> to paste. Mini never asks for Accessibility
-access.
+Direct Paste, which presses <kbd>⌘</kbd> <kbd>V</kbd> for you, is off by default. It's the only feature that
+asks for a permission: to send that one keystroke (listed in Privacy & Security › Accessibility). Mini doesn't
+use the Accessibility API to read or control other apps.
 
 ## Build from source
 
