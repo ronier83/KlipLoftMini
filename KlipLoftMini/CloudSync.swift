@@ -1,6 +1,8 @@
 import AppKit
 import CloudKit
 import CoreData
+import Network
+import os
 import Security
 import SwiftData
 
@@ -82,6 +84,20 @@ final class CloudSync {
     @ObservationIgnored var onAccountUnavailable: (() -> Void)?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
+    /// Saves the clip store, so a nudge also sends what hasn't been uploaded yet.
+    @ObservationIgnored var saveStore: (() -> Void)?
+    /// Downloads arrive by push, and a Mac that sleeps or loses its network can miss one; nothing
+    /// then fetches until the app is next active, which a menu bar app rarely is. So KlipLoft
+    /// nudges the sync engine on wake, when the network returns, when the drawer opens, and
+    /// after a quiet stretch. Not more often than this, so CloudKit doesn't throttle it.
+    private static let nudgeGap: TimeInterval = 60
+    /// A sync or nudge older than this counts as stale, and the timer nudges again.
+    private static let staleAfter: TimeInterval = 15 * 60
+    @ObservationIgnored private var lastNudge: Date?
+    @ObservationIgnored private var staleTimer: Timer?
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var wasOnline = true
+
     /// Watches sync events from the start: the store begins its setup and first upload as soon
     /// as it's opened, before `start`, and a missed start event would leave Syncing without
     /// its phase until that sync ends. Captures only this object, since AppModel is still being made.
@@ -103,6 +119,20 @@ final class CloudSync {
         observers.append(center.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { _ in
             Task { @MainActor in await AppModel.shared.sync.refreshAccount() }
         })
+
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppModel.shared.sync.nudge("wake") }
+        })
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            let online = path.status == .satisfied
+            MainActor.assumeIsolated { AppModel.shared.sync.networkChanged(online: online) }
+        }
+        monitor.start(queue: .main)
+        pathMonitor = monitor
+        staleTimer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { _ in
+            MainActor.assumeIsolated { AppModel.shared.sync.nudgeIfStale() }
+        }
 
         let settings = NSUbiquitousKeyValueStore.default
         observers.append(center.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: settings, queue: .main) { _ in
@@ -132,6 +162,17 @@ final class CloudSync {
     }
 
     private func handle(_ event: NSPersistentCloudKitContainer.Event) {
+        let type = switch event.type {
+        case .setup: "setup"
+        case .import: "download"
+        case .export: "upload"
+        @unknown default: "other"
+        }
+        if event.endDate == nil {
+            EventLog.sync.notice("\(type, privacy: .public) started")
+        } else {
+            EventLog.sync.notice("\(type, privacy: .public) \(event.succeeded ? "done" : "failed", privacy: .public)")
+        }
         guard let end = event.endDate else {
             running[event.identifier] = event
             updateActivity()
@@ -203,6 +244,8 @@ final class CloudSync {
     func syncNow(saving context: ModelContext) {
         guard Self.isEnabled else { return }
         let before = status
+        lastNudge = .now
+        EventLog.sync.notice("Sync Now")
         status = .syncing
         try? context.save()
         NSUbiquitousKeyValueStore.default.synchronize()
@@ -212,6 +255,29 @@ final class CloudSync {
             try? await Task.sleep(for: .seconds(4))
             if status == .syncing, case .upToDate = before { status = before }
         }
+    }
+
+    /// Does what Sync Now does, quietly: saves, rechecks the account and settings, and leaves
+    /// the status to the sync events that follow. Skipped within a minute of the last nudge.
+    func nudge(_ reason: String) {
+        guard Self.isEnabled, status != .noAccount else { return }
+        if let lastNudge, Date.now.timeIntervalSince(lastNudge) < Self.nudgeGap { return }
+        lastNudge = .now
+        EventLog.sync.notice("nudge: \(reason, privacy: .public)")
+        saveStore?()
+        NSUbiquitousKeyValueStore.default.synchronize()
+        Task { await refreshAccount() }
+    }
+
+    private func networkChanged(online: Bool) {
+        defer { wasOnline = online }
+        if online, !wasOnline { nudge("network back") }
+    }
+
+    /// Nudges when neither a sync nor a nudge happened in the last 15 minutes.
+    private func nudgeIfStale() {
+        let latest = [lastSynced, lastNudge].compactMap { $0 }.max() ?? .distantPast
+        if Date.now.timeIntervalSince(latest) > Self.staleAfter { nudge("quiet 15 min") }
     }
 
     /// A sync that failed only because no iCloud account is signed in: CloudKit's

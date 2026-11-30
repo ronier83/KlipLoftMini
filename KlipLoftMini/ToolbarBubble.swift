@@ -86,8 +86,10 @@ struct SyncIndicator: View {
                 .disabled(status == .noAccount)
             Button("iCloud Settings…", systemImage: "gearshape") { model.showSettings(page: .general) }
         } label: {
-            ToolbarGroupSymbol(name: Self.symbol(for: status), tint: Self.needsAttention(status) ? .orange : nil)
-                .symbolEffect(.rotate, isActive: status == .syncing)
+            ToolbarGroupSymbol(name: Self.symbol(for: status),
+                               tint: Self.needsAttention(status) ? .orange
+                                   : status == .syncing ? Color.accentColor : Self.freshnessTint(for: status, now: now))
+                .modifier(SyncGlow(active: status == .syncing))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -106,6 +108,15 @@ struct SyncIndicator: View {
         }
     }
 
+    /// Synced longer ago than this, the cloud turns orange: a push was probably missed.
+    private static let staleAfter: TimeInterval = 15 * 60
+
+    /// A subtle green when the last sync was in the last 15 minutes, a subtle orange after that.
+    private static func freshnessTint(for status: CloudSync.Status, now: Date) -> Color? {
+        guard case .upToDate(let date) = status else { return nil }
+        return (now.timeIntervalSince(date) > staleAfter ? Color.orange : Color.green).opacity(0.75)
+    }
+
     private static func needsAttention(_ status: CloudSync.Status) -> Bool {
         switch status {
         case .failed, .noAccount: true
@@ -120,6 +131,24 @@ struct SyncIndicator: View {
         case .failed(let message): "Sync failed: \(message)"
         case .noAccount: "Sign in to iCloud in System Settings to sync"
         case .off: "iCloud sync is off"
+        }
+    }
+}
+
+/// While syncing, the iCloud icon breathes: a soft glow in its own color that brightens and
+/// fades, noticeable without the motion of a spinner.
+private struct SyncGlow: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content.phaseAnimator([false, true]) { view, bright in
+                view
+                    .opacity(bright ? 1 : 0.65)
+                    .shadow(color: Color.accentColor.opacity(bright ? 0.7 : 0.1), radius: bright ? 4 : 1)
+            } animation: { _ in .easeInOut(duration: 1.2) }
+        } else {
+            content
         }
     }
 }

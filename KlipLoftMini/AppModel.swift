@@ -151,6 +151,7 @@ final class AppModel {
             if let self { self.imageText.scanHistory(in: self.context) }
         }
         sync.onCapacityChange = { [weak self] in self?.pruneHistory() }
+        sync.saveStore = { [weak self] in try? self?.context.save() }
         sync.onAccountUnavailable = { [weak self] in self?.addWelcomeClipsIfFreshInstall(since: launch) }
         sync.start(storeWasEmpty: ((try? context.fetchCount(FetchDescriptor<ClipItem>())) ?? 0) == 0)
         mergeDuplicates()
@@ -799,6 +800,8 @@ final class AppModel {
     }
 
     func prepareForShow() {
+        // The panel doesn't make KlipLoft Mini the active app, so opening it doesn't fetch by itself.
+        sync.nudge("panel opened")
         mouseActive = false
         lastMouseLocation = NSEvent.mouseLocation
         previewItemID = nil
