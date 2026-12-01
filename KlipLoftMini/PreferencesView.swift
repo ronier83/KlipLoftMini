@@ -275,22 +275,34 @@ struct GeneralPreferencesView: View {
                 Label("Sign in to iCloud in System Settings to sync", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             case .syncing:
-                Label {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                // A stuck sync turns orange with a Restart button.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    let stuck = model.sync.isStuck(now: context.date)
+                    Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(model.sync.syncingTitle(now: context.date))
                             ForEach(model.sync.syncingDetails(now: context.date), id: \.self) {
-                                Text($0).foregroundStyle(.tertiary)
+                                // Gray even when stuck: tertiary orange is too faint to read.
+                                Text($0).foregroundStyle(stuck ? Color(nsColor: .secondaryLabelColor) : Color(nsColor: .tertiaryLabelColor))
+                            }
+                            if stuck {
+                                Button("Restart KlipLoft Mini") { CloudSync.relaunch() }
+                                    .controlSize(.small)
+                                    .padding(.top, 4)
                             }
                         }
                         .frame(width: 300, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        if stuck {
+                            Image(systemName: "exclamationmark.icloud.fill")
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .symbolEffect(.rotate, isActive: true)
+                        }
                     }
-                } icon: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .symbolEffect(.rotate, isActive: true)
+                    .foregroundStyle(stuck ? .orange : .secondary)
                 }
-                .foregroundStyle(.secondary)
             case .upToDate(let date):
                 Label {
                     TimelineView(.periodic(from: .now, by: 30)) { _ in

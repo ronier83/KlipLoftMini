@@ -58,7 +58,13 @@ final class CloudSync {
         case failed(String)
     }
 
-    private(set) var status: Status = isEnabled ? .syncing : .off
+    private(set) var status: Status = {
+        #if DEBUG
+        // Testing the iCloud button without a real sync: -KlipFakeSyncStatus syncing|stuck
+        if ["syncing", "stuck"].contains(UserDefaults.standard.string(forKey: "KlipFakeSyncStatus")) { return .syncing }
+        #endif
+        return isEnabled ? .syncing : .off
+    }()
 
     /// What the sync engine is doing, for the Syncing text. Apple reports no counts, only
     /// the kind of work and when it began.
@@ -69,13 +75,30 @@ final class CloudSync {
     }
 
     /// The oldest sync still running; nil when idle (or after Sync Now, which starts no event).
-    private(set) var activity: Activity?
+    private(set) var activity: Activity? = {
+        #if DEBUG
+        // -KlipFakeSyncStatus stuck: an upload that began 45 minutes ago.
+        if UserDefaults.standard.string(forKey: "KlipFakeSyncStatus") == "stuck" {
+            return Activity(kind: .upload, started: .now.addingTimeInterval(-45 * 60))
+        }
+        #endif
+        return nil
+    }()
     /// The last sync that finished cleanly, kept across launches.
     private(set) var lastSynced = UserDefaults.standard.object(forKey: Prefs.iCloudLastSynced) as? Date
     /// Running syncs by event ID: a long upload can outlast short imports that start and end meanwhile.
     @ObservationIgnored private var running: [UUID: NSPersistentCloudKitContainer.Event] = [:]
     /// After this long the status explains that a big history takes a while, so it doesn't read as stuck.
     private static let longSync: TimeInterval = 120
+    /// A sync still running after this long is treated as stuck. Apple's sync engine can hang on one
+    /// request and turn away every later one ("another request is active") until the app restarts.
+    private static let stuckAfter: TimeInterval = 30 * 60
+
+    /// Whether the oldest running sync has gone on so long that only a restart will clear it.
+    func isStuck(now: Date) -> Bool {
+        guard status == .syncing, let activity else { return false }
+        return now.timeIntervalSince(activity.started) > Self.stuckAfter
+    }
 
     /// Called after each completed download, and when another Mac changes the history capacity.
     @ObservationIgnored var onImport: (() -> Void)?
@@ -217,6 +240,9 @@ final class CloudSync {
     /// The Syncing headline: "Uploading to iCloud · started 3 minutes ago".
     func syncingTitle(now: Date) -> String {
         guard let activity else { return "Syncing with iCloud…" }
+        if isStuck(now: now) {
+            return "iCloud sync is stuck · started \(activity.started.formatted(.relative(presentation: .named)))"
+        }
         let action = switch activity.kind {
         case .setup: "Connecting to iCloud"
         case .download: "Downloading from iCloud"
@@ -229,7 +255,9 @@ final class CloudSync {
     /// Lines under the Syncing headline: when it last finished, and reassurance on long syncs.
     func syncingDetails(now: Date) -> [String] {
         var lines: [String] = []
-        if let activity, now.timeIntervalSince(activity.started) > Self.longSync {
+        if isStuck(now: now) {
+            lines.append("Restart KlipLoft Mini to get it going again.")
+        } else if let activity, now.timeIntervalSince(activity.started) > Self.longSync {
             lines.append("Large histories can take several minutes. You can keep using KlipLoft Mini.")
         }
         if let lastSynced {
