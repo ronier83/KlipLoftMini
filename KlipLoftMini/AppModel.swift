@@ -183,7 +183,16 @@ final class AppModel {
 
     /// Inside the sandbox container, so this never shares files with KlipLoft; the two apps
     /// meet only through iCloud.
-    static let storeDirectory = URL.applicationSupportDirectory.appending(path: "Klip", directoryHint: .isDirectory)
+    static let storeDirectory: URL = {
+        #if DEBUG
+        // A separate test history for debug runs: -KlipStoreDirectory <folder name> keeps it in the
+        // container's Application Support, apart from the real one. Pair it with -iCloudSync NO.
+        if let name = UserDefaults.standard.string(forKey: "KlipStoreDirectory"), !name.isEmpty {
+            return URL.applicationSupportDirectory.appending(path: name, directoryHint: .isDirectory)
+        }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: "Klip", directoryHint: .isDirectory)
+    }()
 
     /// The same schema and CloudKit container as KlipLoft, so both apps sync one history.
     private static func makeContainer() -> ModelContainer {
@@ -836,12 +845,14 @@ final class AppModel {
     func paste(_ item: ClipItem, plainText: Bool = false) {
         writeToPasteboard(item, plainText: plainText || UserDefaults.standard.bool(forKey: Prefs.alwaysPlainText))
         panel.hide()
-        guard UserDefaults.standard.bool(forKey: Prefs.directPaste), PasteService.isTrusted else {
-            if UserDefaults.standard.bool(forKey: Prefs.directPaste) { PasteService.requestAccess() }
-            showToast("Copied · press ⌘V to paste", symbol: "doc.on.clipboard")
+        // Direct Paste off (the default): the clip is copied and the banner says to press ⌘V.
+        guard UserDefaults.standard.bool(forKey: Prefs.directPaste) else {
+            showToast("Clip is ready", symbol: "doc.on.clipboard", shortcut: true)
             return
         }
-        playSound("Pop")
+        // Direct Paste on: no banner. Without the permission yet, the keystroke is dropped but makes
+        // macOS ask; the check can read "not allowed" until relaunch even right after it's granted.
+        if PasteService.isTrusted { playSound("Pop") }
         // The panel never activates the app, so the app underneath is still in front.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             PasteService.sendPasteKeystroke()
@@ -851,7 +862,7 @@ final class AppModel {
     func copy(_ item: ClipItem) {
         writeToPasteboard(item, plainText: false)
         panel.hide()
-        showToast("Copied", symbol: "doc.on.clipboard")
+        showToast("Clip is ready", symbol: "doc.on.clipboard", shortcut: true)
     }
 
     /// Copies the text found in an image clip (Copy Text in the preview). The text isn't saved as a
@@ -863,7 +874,7 @@ final class AppModel {
         pasteboard.setString(text, forType: .string)
         monitor.skipCurrentChange()
         panel.hide()
-        showToast("Text copied", symbol: "text.viewfinder")
+        showToast("Text copied", symbol: "text.viewfinder", shortcut: true)
     }
 
     /// Opens a link clip in the default browser; a bare "example.com" is opened as https.
@@ -922,8 +933,8 @@ final class AppModel {
 
     // MARK: Windows
 
-    func showToast(_ text: String, symbol: String) {
-        Toast.show(text, symbol: symbol)
+    func showToast(_ text: String, symbol: String, shortcut: Bool = false) {
+        Toast.show(text, symbol: symbol, shortcut: shortcut)
     }
 
     /// Opens Settings, on `page` if given (else wherever it was left). The app has no Dock icon,

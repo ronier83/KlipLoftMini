@@ -82,11 +82,10 @@ enum PasteService {
         return (try? rich.data(from: NSRange(location: 0, length: rich.length), documentAttributes: docAttributes)) ?? rtf
     }
 
+    /// Without the permission the keystroke is dropped, but trying is what makes macOS ask:
+    /// `CGRequestPostEventAccess` alone often shows no prompt.
     static func sendPasteKeystroke() {
-        guard isTrusted else {
-            requestAccess()
-            return
-        }
+        if !isTrusted { requestAccess() }
         let source = CGEventSource(stateID: .combinedSessionState)
         let vKey = commandVKey()
         for keyDown in [true, false] {

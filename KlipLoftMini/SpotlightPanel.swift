@@ -119,45 +119,12 @@ final class SpotlightPanelController {
     }
 }
 
-/// A short note near the bottom of the screen ("Copied · press ⌘V to paste").
+/// Mini's banners: KlipLoft's Dynamic Island style, hanging from the top center of the screen.
 enum Toast {
-    private static var window: NSPanel?
-    private static var hideWork: DispatchWorkItem?
+    private static let controller = ToastController()
 
-    static func show(_ text: String, symbol: String) {
-        let view = Label(text, systemImage: symbol)
-            .font(.system(size: 15, weight: .medium))
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .glassEffect(.regular, in: .capsule)
-            .padding(10)
-        let host = NSHostingView(rootView: view)
-        let size = host.fittingSize
-        let panel = window ?? {
-            let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-            panel.level = .popUpMenu
-            panel.backgroundColor = .clear
-            panel.isOpaque = false
-            panel.hasShadow = false
-            panel.ignoresMouseEvents = true
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-            window = panel
-            return panel
-        }()
-        panel.contentView = host
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        if let frame = screen?.visibleFrame {
-            panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 80, width: size.width, height: size.height), display: true)
-        }
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
-        hideWork?.cancel()
-        let work = DispatchWorkItem {
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 }) {
-                MainActor.assumeIsolated { panel.orderOut(nil) }
-            }
-        }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
+    /// - Parameter shortcut: adds "Press ⌘ V to paste".
+    static func show(_ text: String, symbol: String, shortcut: Bool = false) {
+        controller.show(text, symbol: symbol, shortcut: shortcut)
     }
 }
