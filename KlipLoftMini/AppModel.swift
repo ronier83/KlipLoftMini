@@ -183,16 +183,7 @@ final class AppModel {
 
     /// Inside the sandbox container, so this never shares files with KlipLoft; the two apps
     /// meet only through iCloud.
-    static let storeDirectory: URL = {
-        #if DEBUG
-        // A separate test history for debug runs: -KlipStoreDirectory <folder name> keeps it in the
-        // container's Application Support, apart from the real one. Pair it with -iCloudSync NO.
-        if let name = UserDefaults.standard.string(forKey: "KlipStoreDirectory"), !name.isEmpty {
-            return URL.applicationSupportDirectory.appending(path: name, directoryHint: .isDirectory)
-        }
-        #endif
-        return URL.applicationSupportDirectory.appending(path: "Klip", directoryHint: .isDirectory)
-    }()
+    static let storeDirectory = URL.applicationSupportDirectory.appending(path: "Klip", directoryHint: .isDirectory)
 
     /// The same schema and CloudKit container as KlipLoft, so both apps sync one history.
     private static func makeContainer() -> ModelContainer {
