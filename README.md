@@ -6,7 +6,7 @@
 
 **Your clipboard history in one search bar.**
 
-Press <kbd>⌥</kbd> <kbd>Space</kbd>, pick a clip, and it's pasted.<br>
+Press <kbd>⌥</kbd> <kbd>Space</kbd>, pick a clip, and press <kbd>⌘</kbd> <kbd>V</kbd>.<br>
 Private and open source, from the maker of [KlipLoft](https://www.kliploft.app).
 
 <a href="https://apps.apple.com/app/kliploft-mini/id6837203965?mt=12">
@@ -71,7 +71,7 @@ Mini has no Dock icon. After you install it, look for the search bar icon in you
 ### One search away
 - Your latest clips the moment you press <kbd>⌥</kbd> <kbd>Space</kbd>, and your whole history below them
 - Search text, titles and keywords as you type, with a live count of the matches
-- <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>0</kbd> paste any of the first ten clips in every list
+- <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>0</kbd> pick any of the first ten clips in every list
 - Arrow keys or the mouse, whichever you're using
 
 ### Filter by type or app
@@ -86,7 +86,7 @@ Mini has no Dock icon. After you install it, look for the search bar icon in you
 
 ### Pinboards
 - Pin the snippets, replies and links you paste often
-- Open your pinboards with the pin button or <kbd>Tab</kbd>, and paste in a keystroke
+- Open your pinboards with the pin button or <kbd>Tab</kbd>, and pick in a keystroke
 
 ### Private
 - Skips passwords from password managers, and optionally API keys and tokens
@@ -148,9 +148,8 @@ Store version (the developer can't read it). There are no analytics, crash repor
 The one other connection is link previews: when you copy a link, Mini fetches that page's title and picture
 directly from the site. You can turn this off in Settings › Clips.
 
-Direct Paste, which presses <kbd>⌘</kbd> <kbd>V</kbd> for you, is off by default. It's the only feature that
-asks for a permission: to send that one keystroke (listed in Privacy & Security › Accessibility). Mini doesn't
-use the Accessibility API to read or control other apps.
+Picking a clip copies it; you press <kbd>⌘</kbd> <kbd>V</kbd> to paste. Mini never asks for Accessibility
+access.
 
 ## Build from source
 
