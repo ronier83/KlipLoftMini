@@ -444,6 +444,9 @@ enum Prefs {
     /// height the list and the preview keep. 10, 7 or 5 (Settings → Clips).
     static let recentCount = "recentCount"
     static let rowChoices = [10, 7, 5]
+    /// Rows saved per screen and resolution, and the screen whose rows are in `recentCount` (see `ScreenRows`).
+    static let screenRows = "screenRows"
+    static let screenRowsActive = "screenRowsActive"
     /// How many lines of the clip each row shows under its title: 1, 2 or 3 (Settings → Clips),
     /// 2 by default. Rows, and the pictures in them, grow to fit.
     static let previewLines = "previewLines"

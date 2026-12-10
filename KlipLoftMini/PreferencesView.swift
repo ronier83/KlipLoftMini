@@ -329,18 +329,31 @@ struct ClipsPreferencesView: View {
     @AppStorage(Prefs.linkPreviews) private var linkPreviews = true
     @AppStorage(Prefs.captureScreenshots) private var captureScreenshots = false
     @AppStorage(Prefs.panelTransparency) private var panelTransparency = 0.0
+    /// The screen Settings is on, named under Panel Size.
+    @State private var thisScreen: String?
 
     var body: some View {
         Form {
             Section("Panel") {
-                Picker(selection: Binding(get: { Prefs.rowCount }, set: { recentCount = $0 })) {
+                Picker(selection: Binding(get: { Prefs.rowCount }, set: { rows in
+                    // Saved for the screen Settings is on.
+                    if let screen = NSScreen.main { ScreenRows.activate(screen) }
+                    recentCount = rows
+                })) {
                     ForEach(Prefs.rowChoices, id: \.self) { Text("\($0) Rows").tag($0) }
                 } label: {
                     Text("Panel Size")
-                    Text("How many rows the panel shows at once; scroll for the rest of your history. The preview keeps the same height.")
+                    Text("How many rows the panel shows at once; scroll for the rest of your history. Saved for each screen and resolution.\(thisScreen.map { " You're on \($0)." } ?? "")")
                 }
                 .pickerStyle(.menu)
                 .onChange(of: recentCount) { model.refresh() }
+                .onAppear {
+                    // Show this screen's rows, not the last screen the panel opened on.
+                    if let screen = NSScreen.main {
+                        ScreenRows.activate(screen)
+                        thisScreen = ScreenRows.title(of: screen)
+                    }
+                }
                 Picker(selection: Binding(get: { Prefs.validPreviewLines(previewLines) }, set: { previewLines = $0 })) {
                     ForEach(Prefs.previewLineChoices, id: \.self) { Text($0 == 1 ? "1 Line" : "\($0) Lines").tag($0) }
                 } label: {

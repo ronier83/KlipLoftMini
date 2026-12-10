@@ -29,7 +29,7 @@ enum SpotlightLayout {
     /// (930 at the default 10 rows of 2 preview lines).
     static var height: CGFloat { chipRow + searchHeight + 12 + listHeight + 48 }
     /// How far below the top of the screen the search bar sits, as a share of the screen's height.
-    static let topInset: CGFloat = 0.2
+    static let topInset: CGFloat = 0.15
 }
 
 final class SpotlightPanelController {
@@ -83,8 +83,10 @@ final class SpotlightPanelController {
     }
 
     func show() {
-        model.prepareForShow()
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        // This screen's rows (Settings → Clips → Panel Size), before the list is filled to that count.
+        if let screen { ScreenRows.activate(screen) }
+        model.prepareForShow()
         // Rows and preview lines (Settings → Clips) set the list's height, so the window follows it
         panel.setContentSize(NSSize(width: SpotlightLayout.windowWidth, height: SpotlightLayout.height))
         if let frame = screen?.visibleFrame, let full = screen?.frame {
