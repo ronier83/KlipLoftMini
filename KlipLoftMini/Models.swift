@@ -450,6 +450,8 @@ enum Prefs {
     /// How many lines of the clip each row shows under its title: 1, 2 or 3 (Settings → Clips),
     /// 2 by default. Rows, and the pictures in them, grow to fit.
     static let previewLines = "previewLines"
+    /// Clips inside an open pinboard use the pinboard's color as a solid fill (Settings → Clips). Off by default.
+    static let pinboardColorRows = "pinboardColorRows"
     static let previewLineChoices = [1, 2, 3]
     static let defaultPreviewLines = 2
     /// The glass behind the panel, from frosted to see-through (Settings → Clips). 0 is the usual
@@ -495,6 +497,7 @@ enum Prefs {
             saveAutomaticCopies: false,
             recentCount: 10,
             previewLines: defaultPreviewLines,
+            pinboardColorRows: false,
         ])
     }
 }

@@ -14,12 +14,29 @@ struct RowView: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Lines of the clip under its title (Settings → Clips); the row and its picture grow with them.
     @AppStorage(Prefs.previewLines) private var savedPreviewLines = Prefs.defaultPreviewLines
+    /// Clips inside an open pinboard on its color (Settings → Clips → Panel). Off by default.
+    @AppStorage(Prefs.pinboardColorRows) private var pinboardColorRows = false
     private var previewLines: Int { Prefs.validPreviewLines(savedPreviewLines) }
 
     /// Dark Mode selects with a gray pill and white text, like Spotlight; Light Mode with a soft
     /// gray pill and the usual dark text.
     private var isDark: Bool { colorScheme == .dark }
     private var selectedText: Bool { isSelected && isDark }
+
+    /// The open pinboard's own color, as a solid fill behind its clips, when the setting is on.
+    /// The Recent list and the pinboard list are never colored.
+    private var boardFill: Color? {
+        guard pinboardColorRows, case .clip = row, case .pinboard(let id) = model.mode else { return nil }
+        return model.pinboardColors[id]
+    }
+
+    /// Text on a board's color is black: on every pinboard color, light or dark, it reads better
+    /// than white (5:1 to 15:1; white falls under 4.5:1 on most). Else the selection's white, or the usual style.
+    private func tone(_ opacity: Double, _ usual: some ShapeStyle) -> AnyShapeStyle {
+        if boardFill != nil { return AnyShapeStyle(Color.black.opacity(opacity)) }
+        if selectedText { return AnyShapeStyle(Color.white.opacity(opacity)) }
+        return AnyShapeStyle(usual)
+    }
 
     private var selectionFill: Color {
         if isSelected { return isDark ? Color(white: 0.42).opacity(0.62) : Color.black.opacity(0.09) }
@@ -36,10 +53,24 @@ struct RowView: View {
         .padding(.horizontal, 14)
         .frame(height: SpotlightLayout.rowHeight(lines: previewLines))
         // The selected row is a gray pill with white text, like Spotlight's.
-        .foregroundStyle(selectedText ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .foregroundStyle(tone(1, .primary))
         .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(selectionFill)
+            if let boardFill {
+                // Inset, so colored rows stand apart and the selection ring fits around one.
+                RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    .fill(boardFill)
+                    .padding(5)
+            } else {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(selectionFill)
+            }
+        }
+        .overlay {
+            // On a color the gray pill wouldn't show: the selected row gets a ring around its color.
+            if boardFill != nil, isSelected {
+                RoundedRectangle(cornerRadius: 23, style: .continuous)
+                    .strokeBorder(isDark ? Color.white : Color.black.opacity(0.85), lineWidth: 2.5)
+            }
         }
         .overlay {
             if isPreviewed {
@@ -74,7 +105,7 @@ struct RowView: View {
     private func typeLabel(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 12).italic())
-            .foregroundStyle(selectedText ? AnyShapeStyle(.white.opacity(0.7)) : AnyShapeStyle(.secondary))
+            .foregroundStyle(tone(0.7, .secondary))
             .lineLimit(1)
             .frame(width: 72, alignment: .trailing)
     }
@@ -90,7 +121,7 @@ struct RowView: View {
                 .truncationMode(.tail)
             Text(ClipText.preview(item))
                 .font(.system(size: 12.5))
-                .foregroundStyle(selectedText ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary))
+                .foregroundStyle(tone(0.78, .secondary))
                 .lineLimit(previewLines)
                 .truncationMode(.tail)
         }
@@ -112,7 +143,7 @@ struct RowView: View {
         Button { withAnimation(SpotlightView.previewSpring) { model.togglePreview(item) } } label: {
             Image(systemName: "info.circle")
                 .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(selectedText ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                .foregroundStyle(tone(1, .secondary))
                 .frame(width: 30, height: 30)
                 .contentShape(.circle)
         }
@@ -128,7 +159,7 @@ struct RowView: View {
             Text("⌘\(number % 10)")
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(selectedText ? AnyShapeStyle(.white.opacity(0.7)) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(tone(0.6, .tertiary))
         }
     }
 
@@ -149,7 +180,7 @@ struct RowView: View {
                 .lineLimit(1)
             Text(count == 1 ? "1 clip" : "\(count) clips")
                 .font(.system(size: 12.5))
-                .foregroundStyle(selectedText ? AnyShapeStyle(.white.opacity(0.78)) : AnyShapeStyle(.secondary))
+                .foregroundStyle(tone(0.78, .secondary))
         }
         Spacer()
         shortcutLabel

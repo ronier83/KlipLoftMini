@@ -329,6 +329,7 @@ struct ClipsPreferencesView: View {
     @AppStorage(Prefs.linkPreviews) private var linkPreviews = true
     @AppStorage(Prefs.captureScreenshots) private var captureScreenshots = false
     @AppStorage(Prefs.panelTransparency) private var panelTransparency = 0.0
+    @AppStorage(Prefs.pinboardColorRows) private var pinboardColorRows = false
     /// The screen Settings is on, named under Panel Size.
     @State private var thisScreen: String?
 
@@ -362,6 +363,10 @@ struct ClipsPreferencesView: View {
                 }
                 .pickerStyle(.menu)
                 .onChange(of: previewLines) { model.refresh() }
+                Toggle(isOn: $pinboardColorRows) {
+                    Text("Match Clip Backgrounds to Pinboard Color")
+                    Text("Clips in an open pinboard sit on its color. Recent clips keep their usual look.")
+                }
                 LabeledContent {
                     TransparencyControl(value: $panelTransparency)
                 } label: {
