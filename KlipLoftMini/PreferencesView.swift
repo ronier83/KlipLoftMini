@@ -365,7 +365,7 @@ struct ClipsPreferencesView: View {
                 .onChange(of: previewLines) { model.refresh() }
                 Toggle(isOn: $pinboardColorRows) {
                     Text("Match Clip Backgrounds to Pinboard Color")
-                    Text("Clips in an open pinboard sit on its color. Recent clips keep their usual look.")
+                    Text("Pinned clips sit on their pinboard's color, in the pinboard and in your history.")
                 }
                 LabeledContent {
                     TransparencyControl(value: $panelTransparency)

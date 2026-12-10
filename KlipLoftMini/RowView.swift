@@ -23,11 +23,12 @@ struct RowView: View {
     private var isDark: Bool { colorScheme == .dark }
     private var selectedText: Bool { isSelected && isDark }
 
-    /// The open pinboard's own color, as a solid fill behind its clips, when the setting is on.
-    /// The Recent list and the pinboard list are never colored.
+    /// A pinned clip's pinboard color, as a solid fill behind it, when the setting is on: in an open
+    /// pinboard and in the history alike. Unpinned clips and the pinboard list are never colored.
     private var boardFill: Color? {
-        guard pinboardColorRows, case .clip = row, case .pinboard(let id) = model.mode else { return nil }
-        return model.pinboardColors[id]
+        guard pinboardColorRows, case .clip(let item) = row else { return nil }
+        if case .pinboard(let id) = model.mode { return model.pinboardColors[id] }
+        return item.pinboardID.flatMap { model.pinboardColors[$0] }
     }
 
     /// Text on a board's color is black: on every pinboard color, light or dark, it reads better
@@ -135,7 +136,9 @@ struct RowView: View {
             Image(systemName: "pin.fill")
                 .font(.system(size: 11))
                 .rotationEffect(.degrees(45))
-                .foregroundStyle(item.pinboardID.flatMap { model.pinboardColors[$0] } ?? .secondary)
+                // On its own color the pin would vanish: then it takes the text's color.
+                .foregroundStyle(boardFill != nil ? tone(0.7, .secondary)
+                                 : AnyShapeStyle(item.pinboardID.flatMap { model.pinboardColors[$0] } ?? .secondary))
                 .help(item.pinboardID.flatMap { model.pinboardNames[$0] }.map { "Pinned to \($0)" } ?? "Pinned")
         }
         shortcutLabel
