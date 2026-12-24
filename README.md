@@ -16,7 +16,7 @@ Private and open source, from the maker of [KlipLoft](https://www.kliploft.app).
   </picture>
 </a>
 
-**[🌐 Website](https://www.kliploft.app/mini) · [▶️ Watch the demo](https://youtu.be/Wa0ybQQhZHU) · [📺 All videos](https://www.youtube.com/@Klip-App)**
+**[🌐 Website](https://www.kliploft.app/mini) · [▶️ Watch the demo](https://youtu.be/Wa0ybQQhZHU) · [📺 All videos](https://www.youtube.com/@KlipLoft-app)**
 
 [![Mac App Store](https://img.shields.io/badge/Mac_App_Store-available-0D96F6?logo=apple&logoColor=white)](https://apps.apple.com/app/kliploft-mini/id6837203965?mt=12)
 [![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)](#build-from-source)
@@ -39,7 +39,7 @@ Private and open source, from the maker of [KlipLoft](https://www.kliploft.app).
 
 <a href="https://youtu.be/Wa0ybQQhZHU"><img src="https://img.youtube.com/vi/Wa0ybQQhZHU/maxresdefault.jpg" width="560" alt="Watch the KlipLoft Mini demo on YouTube"></a>
 
-<sub>▶️ [Watch the demo on YouTube](https://youtu.be/Wa0ybQQhZHU) · more videos on the [KlipLoft channel](https://www.youtube.com/@Klip-App) · [kliploft.app/mini](https://www.kliploft.app/mini)</sub>
+<sub>▶️ [Watch the demo on YouTube](https://youtu.be/Wa0ybQQhZHU) · more videos on the [KlipLoft channel](https://www.youtube.com/@KlipLoft-app) · [kliploft.app/mini](https://www.kliploft.app/mini)</sub>
 
 </div>
 
