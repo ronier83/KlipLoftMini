@@ -153,10 +153,11 @@ enum Thumbnails {
         return image(from: item.imagePayload, key: "\(item.id.uuidString)-\(maxPixelSize)", maxPixelSize: maxPixelSize)
     }
 
-    /// The link preview image fetched for a link clip.
+    /// The link preview image fetched for a link clip. Cached by its address too, so an edited link
+    /// doesn't keep the old page's picture.
     static func linkImage(for item: ClipItem, maxPixelSize: Int) -> NSImage? {
         guard isAttached(item) else { return nil }
-        return image(from: item.linkImageData, key: "\(item.id.uuidString)-link-\(maxPixelSize)", maxPixelSize: maxPixelSize)
+        return image(from: item.linkImageData, key: "\(item.id.uuidString)-link-\(item.contentHash)-\(maxPixelSize)", maxPixelSize: maxPixelSize)
     }
 
     /// A clip deleted here or by an iCloud import can still be drawn for one more frame, and

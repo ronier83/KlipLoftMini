@@ -45,6 +45,7 @@ struct SpotlightView: View {
         // A clip is edited as typed: smart quotes and dashes, text replacement and autocorrect would
         // rewrite the whole edited paragraph (code, commands, JSON), so they're off in the preview.
         .onChange(of: focus) { _, field in
+            model.listHasFocus = field == .list
             guard field == .previewText || field == .rename else { return }
             DispatchQueue.main.async {
                 guard let editor = NSApp.windows.first(where: { $0 is SpotlightPanel })?.firstResponder as? NSTextView else { return }
@@ -114,7 +115,7 @@ struct SpotlightView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 24, weight: .regular))
                 .focused($focus, equals: .search)
-                .onSubmit { if let row = model.selectedRow { model.activate(row) } }
+                .onSubmit { model.activateSelected() }
                 // No row is selected while typing; ↓ enters the list on its first row.
                 .onKeyPress(.upArrow) { .handled }
                 .onKeyPress(keys: [.downArrow], phases: [.down, .repeat]) { press in
@@ -202,6 +203,7 @@ struct SpotlightView: View {
     private func handleCommandDigit(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers == .command, let digit = Int(press.characters), (0...9).contains(digit) else { return .ignored }
         let index = digit == 0 ? 9 : digit - 1
+        model.finishSearch()
         guard model.rows.indices.contains(index) else { return .ignored }
         model.activate(model.rows[index])
         return .handled
@@ -340,6 +342,7 @@ struct SpotlightView: View {
 
     /// Moves focus from the search to the list, on its first row.
     private func enterList() {
+        model.finishSearch()
         guard !model.rows.isEmpty else { return }
         model.selectedIndex = 0
         listEnteredAt = .now
@@ -410,14 +413,18 @@ struct SpotlightView: View {
                                     .id(row.id)
                             }
                         }
-                        .padding(8)
+                        .padding(.horizontal, 8)
                     }
+                    // Margins rather than padding on the rows: scrolling to a row stops short of them, so the
+                    // first and last rows' rounded selection isn't cut by the panel's edge.
+                    .contentMargins(.vertical, 8, for: .scrollContent)
                     .scrollIndicators(.never)
                     .frame(height: visibleRows * (SpotlightLayout.rowHeight + 2) + 16)
                     .onAppear { proxy.scrollTo(model.selectedRow?.id) }
-                    // Back to the top each time the panel opens, and when a search changes the list.
+                    // Back to the top each time the panel opens, and when a search changes the list;
+                    // a new clip or an iCloud download leaves the list where it is.
                     .onChange(of: model.focusToken) { if let id = model.rows.first?.id { proxy.scrollTo(id, anchor: .top) } }
-                    .onChange(of: model.rows.first?.id) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
+                    .onChange(of: model.listResetToken) { if let id = model.rows.first?.id { proxy.scrollTo(id, anchor: .top) } }
                     .onChange(of: model.selectedIndex) { _, index in
                         guard model.rows.indices.contains(index) else { return }
                         withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(model.rows[index].id) }

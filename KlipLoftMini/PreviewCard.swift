@@ -39,6 +39,13 @@ struct PreviewBody: View {
             if isEditing { editingActions } else { actions }
         }
         .animation(.snappy(duration: 0.15), value: isEditing)
+        // However the editing ends (Esc, Done, a click elsewhere), the text is saved.
+        .onChange(of: isEditing) { _, editing in
+            guard !editing else { return }
+            saveTextNow()
+            // Text cleared entirely isn't saved, so the clip's text comes back.
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = item.text ?? "" }
+        }
         .padding(.horizontal, 22)
         .padding(.bottom, 16)
         .padding(.top, 4)
@@ -65,19 +72,19 @@ struct PreviewBody: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Text clips save shortly after typing stops.
+    /// Text clips save shortly after typing stops; what waits for the editing to end is saved by `saveTextNow`.
     private func scheduleTextSave(_ text: String) {
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
-            model.updateText(of: item, to: text)
+            model.updateText(of: item, to: text, stillTyping: true)
         }
     }
 
     private func saveTextNow() {
         saveTask?.cancel()
-        guard !item.isDeleted, item.modelContext != nil, !draft.isEmpty else { return }
+        guard !item.isDeleted, item.modelContext != nil else { return }
         model.updateText(of: item, to: draft)
     }
 

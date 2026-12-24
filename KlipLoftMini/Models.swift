@@ -346,27 +346,40 @@ nonisolated struct ClipDraft: Sendable {
         return draft
     }
 
-    /// Reads pixel size and re-encodes non-PNG data (usually huge TIFFs) as PNG.
+    /// Reads pixel size and re-encodes non-PNG data (usually huge TIFFs) as PNG. A photo stored on
+    /// its side with an orientation tag is turned upright first: the tag is lost in the PNG.
     static func image(from data: Data, sourceBundleID: String?, sourceAppName: String?) -> ClipDraft? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         else { return nil }
 
         var png = data
-        if (CGImageSourceGetType(source) as String?) != UTType.png.identifier,
-           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+        var width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
+        var height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let isTurned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) > 1
+        // The full-size "thumbnail" is the one ImageIO turns upright.
+        let upright = !isTurned ? nil : CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+        ] as CFDictionary)
+        if upright != nil || (CGImageSourceGetType(source) as String?) != UTType.png.identifier,
+           let image = upright ?? CGImageSourceCreateImageAtIndex(source, 0, nil) {
             let output = NSMutableData()
             if let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) {
                 CGImageDestinationAddImage(destination, image, nil)
-                if CGImageDestinationFinalize(destination) { png = output as Data }
+                if CGImageDestinationFinalize(destination) {
+                    png = output as Data
+                    (width, height) = (image.width, image.height)
+                }
             }
         }
 
         return ClipDraft(
             kind: .image,
             imageData: png,
-            imageWidth: properties[kCGImagePropertyPixelWidth] as? Int ?? 0,
-            imageHeight: properties[kCGImagePropertyPixelHeight] as? Int ?? 0,
+            imageWidth: width,
+            imageHeight: height,
             sourceBundleID: sourceBundleID,
             sourceAppName: sourceAppName
         )
