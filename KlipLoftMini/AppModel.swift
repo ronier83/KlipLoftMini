@@ -72,7 +72,7 @@ final class AppModel {
     /// The rows' IDs, readable even after a row's clip was deleted (see `historyChanged`).
     @ObservationIgnored private var rowIDs: [UUID] = []
     /// Bumped each time the list starts over (a search, another mode, opening), so it scrolls back to
-    /// the top; a history change under an open list leaves it where it is.
+    /// the top; once a clip is chosen, a history change leaves the list where it is (see `historyChanged`).
     private(set) var listResetToken = 0
     /// How many clips (or pinboards) the search and filters match in all, for the chip above the
     /// search; nil while nothing is typed or filtered.
@@ -557,6 +557,7 @@ final class AppModel {
         // With nothing chosen yet, the first row stays the selected one, whichever clip that is now.
         let isChosen = listHasFocus || mouseActive || selectedIndex > 0
         let kept = previewItemID ?? (isChosen && rowIDs.indices.contains(selectedIndex) ? rowIDs[selectedIndex] : nil)
+        let first = rowIDs.first
         loadRows()
         // New clips may have pushed it past the loaded pages.
         if let kept, hasMoreRows, !rowIDs.contains(kept), item(withID: kept) != nil {
@@ -566,6 +567,9 @@ final class AppModel {
         if let kept, let index = rowIDs.firstIndex(of: kept) { selectedIndex = index }
         pointerWaitsForMove = mouseActive
         checkSelection()
+        // Nothing chosen yet: the list follows the newest clip, which would otherwise come in above
+        // the visible rows while Return already picks it.
+        if kept == nil, rowIDs.first != first { listResetToken += 1 }
     }
 
     /// Builds the keyword index now (at launch, after an iCloud import), so the first search

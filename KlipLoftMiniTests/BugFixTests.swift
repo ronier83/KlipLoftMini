@@ -85,10 +85,12 @@ final class BugFixTests: XCTestCase {
         // Nothing chosen: Return in the search picks the newest clip.
         model.listHasFocus = false
         model.selectedIndex = 0
+        let resets = model.listResetToken
         let newer = addClip("newer", ago: -1)
         try context.save()
         model.historyChanged()
         XCTAssertEqual(model.selectedRow?.id, newer.id)
+        XCTAssertGreaterThan(model.listResetToken, resets, "the list must show the clip Return would pick")
     }
 
     func testDeletingTheSelectedClipSelectsTheNextOne() throws {
