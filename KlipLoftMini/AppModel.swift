@@ -42,11 +42,13 @@ final class AppModel {
             // The suggestions' app list is read again for the next search.
             if query.isEmpty { suggestionApps = nil }
             searchTask?.cancel()
+            searchTask = nil
             // Clearing the search (Esc, reopening) shows the history at once.
             guard !query.isEmpty else { return refresh() }
             searchTask = Task { [weak self] in
                 try? await Task.sleep(for: AppModel.searchDelay)
                 guard !Task.isCancelled else { return }
+                self?.searchTask = nil
                 self?.refresh()
             }
         }
@@ -67,6 +69,11 @@ final class AppModel {
     /// The apps clips came from, most frequent first, for the filter menu; refreshed on each open.
     private(set) var filterApps: [(bundleID: String, name: String)] = []
     private(set) var rows: [Row] = []
+    /// The rows' IDs, readable even after a row's clip was deleted (see `historyChanged`).
+    @ObservationIgnored private var rowIDs: [UUID] = []
+    /// Bumped each time the list starts over (a search, another mode, opening), so it scrolls back to
+    /// the top; a history change under an open list leaves it where it is.
+    private(set) var listResetToken = 0
     /// How many clips (or pinboards) the search and filters match in all, for the chip above the
     /// search; nil while nothing is typed or filtered.
     private(set) var matchCount: Int?
@@ -81,6 +88,11 @@ final class AppModel {
     /// The mouse is driving the selection: set when it actually moves over the panel, cleared by
     /// any key. Rows that slide under a still pointer (scrolling, opening) never take the selection.
     var mouseActive = false
+    /// The list has the keyboard, so its selected row is one the user is on.
+    @ObservationIgnored var listHasFocus = false
+    /// Set when the history changes under a still pointer: the selection stays on its clip, not on
+    /// the row that slid under the pointer, until the mouse moves again.
+    @ObservationIgnored private var pointerWaitsForMove = false
     /// Where the pointer was on screen when it last counted, to tell a real move (the pointer's
     /// screen position changed) from rows sliding under a still pointer.
     @ObservationIgnored var lastMouseLocation = NSEvent.mouseLocation
@@ -104,9 +116,10 @@ final class AppModel {
         let index = id.flatMap { id in rows.firstIndex { $0.id == id } }
         if screenLocation != lastMouseLocation {
             lastMouseLocation = screenLocation
+            pointerWaitsForMove = false
             if index != nil, !mouseActive { mouseActive = true }
         }
-        if mouseActive, let index, selectedIndex != index, rows.indices.contains(index) { selectedIndex = index }
+        if mouseActive, !pointerWaitsForMove, let index, selectedIndex != index, rows.indices.contains(index) { selectedIndex = index }
     }
 
     @ObservationIgnored private var monitor: ClipboardMonitor!
@@ -138,7 +151,7 @@ final class AppModel {
         imageText.imageData = { [weak self] id in self?.item(withID: id)?.imagePayload }
         // An open search takes in images whose text was just found.
         imageText.onFound = { [weak self] _ in
-            if self?.query.isEmpty == false { self?.refresh() }
+            if self?.query.isEmpty == false { self?.historyChanged() }
         }
         sync.onImport = { [weak self] in
             self?.mergeDuplicates()
@@ -178,7 +191,10 @@ final class AppModel {
 
     /// Inside the sandbox container, so this never shares files with KlipLoft; the two apps
     /// meet only through iCloud.
-    static let storeDirectory = URL.applicationSupportDirectory.appending(path: "Klip", directoryHint: .isDirectory)
+    /// Tests get a new folder of their own, so they never open a real history.
+    static let storeDirectory = NSClassFromString("XCTestCase") == nil
+        ? URL.applicationSupportDirectory.appending(path: "Klip", directoryHint: .isDirectory)
+        : URL.temporaryDirectory.appending(path: "KlipTests-\(UUID().uuidString)", directoryHint: .isDirectory)
 
     /// The same schema and CloudKit container as KlipLoft, so both apps sync one history.
     private static func makeContainer() -> ModelContainer {
@@ -353,10 +369,20 @@ final class AppModel {
 
     func delete(_ item: ClipItem) { deleteScrubbed([item]) }
 
-    /// Saves text edited in the preview; a link or color edited into plain text becomes text.
-    func updateText(of item: ClipItem, to text: String) {
-        guard item.text != text else { return }
+    /// Saves text edited in the preview; a link or color edited into plain text becomes text, and
+    /// text edited into a link or color becomes that. Text left blank isn't saved.
+    /// - Parameter stillTyping: a save while the editor is open. One that would change the clip's type
+    ///   waits for the editing to end, since each type has its own preview and the editor would vanish.
+    func updateText(of item: ClipItem, to text: String, stillTyping: Bool = false) {
+        guard item.text != text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let draft = ClipDraft.text(text, rtf: nil, sourceBundleID: item.sourceBundleID, sourceAppName: item.sourceAppName)
+        if stillTyping, draft.kind != item.kind { return }
+        // The page title and picture belong to the old address; the new one's are fetched again.
+        if item.text != draft.text {
+            item.linkTitle = nil
+            item.linkImageData = nil
+            item.linkPreviewFetched = false
+        }
         item.kindRaw = draft.kind.rawValue
         item.text = draft.text
         item.rtfData = nil
@@ -516,12 +542,30 @@ final class AppModel {
         listIsStale = false
         loadedLimit = Self.pageSize
         reload()
+        listResetToken += 1
     }
 
-    /// The history changed (a copy, a delete): the list is out of date. The keyword index keeps
-    /// up by itself (`addToTagIndex`); a deleted clip left in it simply isn't found.
+    /// The history changed (a copy, a delete, an iCloud download): the list is out of date. An open
+    /// list keeps its place: the pages loaded so far, the selected clip (not its position, which
+    /// may now hold another clip) and the preview. The keyword index keeps up by itself
+    /// (`addToTagIndex`); a deleted clip left in it simply isn't found.
     func historyChanged() {
-        refresh()
+        if let panel, !panel.isVisible {
+            listIsStale = true
+            return
+        }
+        // With nothing chosen yet, the first row stays the selected one, whichever clip that is now.
+        let isChosen = listHasFocus || mouseActive || selectedIndex > 0
+        let kept = previewItemID ?? (isChosen && rowIDs.indices.contains(selectedIndex) ? rowIDs[selectedIndex] : nil)
+        loadRows()
+        // New clips may have pushed it past the loaded pages.
+        if let kept, hasMoreRows, !rowIDs.contains(kept), item(withID: kept) != nil {
+            loadedLimit += Self.pageSize
+            loadRows()
+        }
+        if let kept, let index = rowIDs.firstIndex(of: kept) { selectedIndex = index }
+        pointerWaitsForMove = mouseActive
+        checkSelection()
     }
 
     /// Builds the keyword index now (at launch, after an iCloud import), so the first search
@@ -553,6 +597,18 @@ final class AppModel {
     }
 
     private func reload() {
+        loadRows()
+        checkSelection()
+    }
+
+    /// Keeps the selection inside the list, and closes the preview of a clip no longer in it.
+    private func checkSelection() {
+        if selectedIndex >= rows.count { selectedIndex = max(0, rows.count - 1) }
+        if let previewItemID, !rowIDs.contains(previewItemID) { self.previewItemID = nil }
+    }
+
+    private func loadRows() {
+        defer { rowIDs = rows.map(\.id) }
         let text = query.trimmingCharacters(in: .whitespaces)
         let boards = pinboards()
         pinboardColors = Dictionary(boards.map { ($0.id, $0.color) }, uniquingKeysWith: { first, _ in first })
@@ -583,8 +639,6 @@ final class AppModel {
                 .filter { $0.matches(query: text, filters: searchFilters) }
                 .map(Row.clip)
         }
-        if selectedIndex >= rows.count { selectedIndex = max(0, rows.count - 1) }
-        if let previewItemID, !rows.contains(where: { $0.id == previewItemID }) { self.previewItemID = nil }
     }
 
     /// The history, newest first, up to the loaded pages: everything, or what matches the search
@@ -645,6 +699,8 @@ final class AppModel {
         let extraItems = ((try? context.fetch(FetchDescriptor<ClipItem>(predicate: #Predicate { extraIDs.contains($0.id) }))) ?? [])
             .filter { anyApp || apps.contains($0.sourceBundleID ?? "") }
         total = (total ?? 0) + extraItems.count
+        // Together they can fill more than the loaded pages even when the database had no more.
+        if items.count + extraItems.count > loadedLimit { hasMoreRows = true }
         return Array((items + extraItems).sorted { $0.createdAt > $1.createdAt }.prefix(loadedLimit))
     }
 
@@ -784,6 +840,21 @@ final class AppModel {
         }
     }
 
+    /// Runs a search still waiting for typing to pause (`searchDelay`), so a key pressed right after
+    /// the last letter acts on that search's results rather than the list before it.
+    func finishSearch() {
+        guard let searchTask else { return }
+        searchTask.cancel()
+        self.searchTask = nil
+        refresh()
+    }
+
+    /// Return in the search: the selected row, or the first match.
+    func activateSelected() {
+        finishSearch()
+        if let row = selectedRow { activate(row) }
+    }
+
     /// Return or a click: pastes a clip, opens a pinboard.
     func activate(_ row: Row) {
         switch row {
@@ -818,14 +889,14 @@ final class AppModel {
     // MARK: Paste
 
     func paste(_ item: ClipItem, plainText: Bool = false) {
-        writeToPasteboard(item, plainText: plainText || UserDefaults.standard.bool(forKey: Prefs.alwaysPlainText))
+        guard writeToPasteboard(item, plainText: plainText || UserDefaults.standard.bool(forKey: Prefs.alwaysPlainText)) else { return }
         panel.hide()
         // The clip is only copied: the user presses ⌘V themselves, so Mini needs no permission.
         showToast("Clip is ready", symbol: "doc.on.clipboard", shortcut: true)
     }
 
     func copy(_ item: ClipItem) {
-        writeToPasteboard(item, plainText: false)
+        guard writeToPasteboard(item, plainText: false) else { return }
         panel.hide()
         showToast("Clip is ready", symbol: "doc.on.clipboard", shortcut: true)
     }
@@ -851,11 +922,19 @@ final class AppModel {
         NSWorkspace.shared.open(url)
     }
 
-    private func writeToPasteboard(_ item: ClipItem, plainText: Bool) {
-        PasteService.write(item, plainText: plainText)
+    /// False when the clip has nothing to copy here, such as an image too large to sync from
+    /// another Mac: the clipboard keeps what it had, and the panel stays open to pick another clip.
+    private func writeToPasteboard(_ item: ClipItem, plainText: Bool) -> Bool {
+        guard PasteService.write(item, plainText: plainText) else {
+            let reason = item.kind != .image ? "This clip is empty"
+                : item.imageIsLocalOnly ? "This image is on another Mac" : "This image isn't on this Mac yet"
+            showToast(reason, symbol: "exclamationmark.triangle")
+            return false
+        }
         monitor.skipCurrentChange()
         item.createdAt = .now
         try? context.save()
+        return true
     }
 
     // MARK: Pinboards
@@ -864,14 +943,14 @@ final class AppModel {
         item.pinboardID = board.id
         item.pinnedAt = .now
         try? context.save()
-        refresh()
+        historyChanged()
     }
 
     func unpin(_ item: ClipItem) {
         item.pinboardID = nil
         item.pinnedAt = nil
         try? context.save()
-        refresh()
+        historyChanged()
     }
 
     @discardableResult
@@ -880,7 +959,7 @@ final class AppModel {
         let board = Pinboard(name: name, colorIndex: existing.count % Pinboard.palette.count, order: (existing.last?.order ?? -1) + 1)
         context.insert(board)
         try? context.save()
-        refresh()
+        historyChanged()
         return board
     }
 

@@ -30,25 +30,30 @@ enum PasteService {
         pasteboard.writeObjects(objects)
     }
 
-    static func write(_ item: ClipItem, plainText: Bool) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
+    /// False when the clip has nothing to write, such as an image whose bytes are only on another
+    /// Mac; the pasteboard is then left as it was.
+    @discardableResult
+    static func write(_ item: ClipItem, plainText: Bool, to pasteboard: NSPasteboard = .general) -> Bool {
         switch item.kind {
         case .image:
-            if let data = item.imagePayload, let image = NSImage(data: data) {
-                pasteboard.writeObjects([image])
-            }
+            guard let data = item.imagePayload, let image = NSImage(data: data) else { return false }
+            pasteboard.clearContents()
+            pasteboard.writeObjects([image])
         case .file:
+            guard !item.filePaths.isEmpty else { return false }
+            pasteboard.clearContents()
             pasteboard.writeObjects(item.fileURLs as [NSURL])
             // Like a Finder copy: the names as plain text, one per line, so a text field gets them.
             pasteboard.setString(item.fileURLs.map(\.lastPathComponent).joined(separator: "\r"), forType: .string)
         case .text, .link, .color:
-            guard let text = item.text else { return }
+            guard let text = item.text, !text.isEmpty else { return false }
+            pasteboard.clearContents()
             if !plainText, let rtf = item.rtfData {
                 pasteboard.setData(trimmedRTF(rtf, matching: text), forType: .rtf)
             }
             pasteboard.setString(text, forType: .string)
         }
+        return true
     }
 
     /// A Word selection that runs to the end of a paragraph carries the paragraph mark in its RTF

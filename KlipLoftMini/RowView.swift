@@ -152,7 +152,8 @@ struct RowView: View {
         }
         .buttonStyle(.plain)
         .help("Preview (Space)")
-        .task(id: item.id) { await LinkPreviews.fetchIfNeeded(for: item, in: model.context) }
+        // Again when a link's address is edited, and on each open, for one first shown while offline.
+        .task(id: "\(item.contentHash) \(model.focusToken)") { await LinkPreviews.fetchIfNeeded(for: item, in: model.context) }
     }
 
     /// ⌘1 … ⌘9 and ⌘0 on the first ten rows, always shown, whatever the list.

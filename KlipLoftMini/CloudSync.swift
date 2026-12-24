@@ -279,16 +279,31 @@ final class CloudSync {
         NSUbiquitousKeyValueStore.default.synchronize()
         Task {
             await refreshAccount()
-            // With nothing to upload no sync event follows, so settle back after a few seconds.
-            try? await Task.sleep(for: .seconds(4))
-            if status == .syncing, case .upToDate = before { status = before }
+            await settle(from: before)
+        }
+    }
+
+    /// With nothing to upload no sync event follows, so Syncing settles back after a few seconds
+    /// instead of staying on forever.
+    private func settle(from before: Status) async {
+        try? await Task.sleep(for: .seconds(4))
+        if status == .syncing, running.isEmpty { status = Self.settledStatus(from: before, lastSynced: lastSynced) }
+    }
+
+    /// What an idle sync engine shows again: how the last sync ended. Still Syncing on a Mac that
+    /// never synced, which is waiting for its first download.
+    static func settledStatus(from before: Status, lastSynced: Date?) -> Status {
+        switch before {
+        case .off, .upToDate, .failed: before
+        case .syncing, .noAccount: lastSynced.map(Status.upToDate) ?? .syncing
         }
     }
 
     /// Does what Sync Now does, quietly: saves, rechecks the account and settings, and leaves
     /// the status to the sync events that follow. Skipped within a minute of the last nudge.
     func nudge(_ reason: String) {
-        guard Self.isEnabled, status != .noAccount else { return }
+        // Also while no account was found: the check below is what notices a sign-in.
+        guard Self.isEnabled else { return }
         if let lastNudge, Date.now.timeIntervalSince(lastNudge) < Self.nudgeGap { return }
         lastNudge = .now
         EventLog.sync.notice("nudge: \(reason, privacy: .public)")
@@ -321,12 +336,21 @@ final class CloudSync {
 
     private func refreshAccount() async {
         let account = try? await CKContainer(identifier: Self.containerID).accountStatus()
-        if account != .available {
-            status = .noAccount
-            // Only when signed out for sure: a failed check may still be followed by a download.
-            if account == .noAccount { onAccountUnavailable?() }
-        } else if status == .noAccount {
-            status = .syncing
+        let before = status
+        status = Self.status(before, afterCheck: account)
+        // Only when signed out for sure: a failed check may still be followed by a download.
+        if account == .noAccount { onAccountUnavailable?() }
+        // Signed in again: usually a sync follows, but nothing promises one.
+        if before == .noAccount, status == .syncing { Task { await settle(from: before) } }
+    }
+
+    /// The status after an account check. A check that couldn't tell (nil when it failed, as it can
+    /// offline) changes nothing: it isn't a reason to ask for a sign-in.
+    static func status(_ current: Status, afterCheck account: CKAccountStatus?) -> Status {
+        switch account {
+        case .available: current == .noAccount ? .syncing : current
+        case .noAccount, .restricted, .temporarilyUnavailable: .noAccount
+        default: current
         }
     }
 

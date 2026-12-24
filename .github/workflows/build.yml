@@ -25,3 +25,10 @@ jobs:
         run: |
           xcodebuild -project KlipLoftMini.xcodeproj -scheme KlipLoftMini -configuration Release \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+      # The tests compile the app's code into a bundle of their own: the app isn't launched, and they
+      # use a temporary history
+      - name: Test
+        run: |
+          xcodebuild -project KlipLoftMini.xcodeproj -scheme KlipLoftMini \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO test
