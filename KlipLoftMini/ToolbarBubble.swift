@@ -76,8 +76,8 @@ struct SyncIndicator: View {
 
     private func button(for status: CloudSync.Status, now: Date) -> some View {
         let sync = model.sync
-        let title = status == .syncing ? sync.syncingTitle(now: now) : Self.description(of: status)
-        let details = status == .syncing ? sync.syncingDetails(now: now) : []
+        let title = status.isInProgress ? sync.syncingTitle(now: now) : Self.description(of: status)
+        let details = status.isInProgress ? sync.syncingDetails(now: now) : []
         let stuck = sync.isStuck(now: now)
         return Menu {
             Text(title)
@@ -107,6 +107,7 @@ struct SyncIndicator: View {
         switch status {
         case .upToDate: "checkmark.icloud"
         case .syncing: "arrow.triangle.2.circlepath.icloud"
+        case .waitingToUpload: "icloud.and.arrow.up"
         case .failed: "exclamationmark.icloud"
         case .noAccount: "icloud.slash"
         case .off: "icloud"
@@ -133,6 +134,7 @@ struct SyncIndicator: View {
         switch status {
         case .upToDate(let date): "Up to date · synced \(date.formatted(.relative(presentation: .named)))"
         case .syncing: "Syncing with iCloud…"
+        case .waitingToUpload: "Waiting to upload"
         case .failed(let message): "Sync failed: \(message)"
         case .noAccount: "Sign in to iCloud in System Settings to sync"
         case .off: "iCloud sync is off"

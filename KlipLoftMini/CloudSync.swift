@@ -54,14 +54,26 @@ final class CloudSync {
         case off
         case noAccount
         case syncing
+        /// Nothing is running, and changes made here since this date aren't in iCloud yet.
+        case waitingToUpload(Date)
         case upToDate(Date)
         case failed(String)
+
+        /// Syncing or about to: shown with `syncingTitle` and `syncingDetails`.
+        var isInProgress: Bool {
+            switch self {
+            case .syncing, .waitingToUpload: true
+            default: false
+            }
+        }
     }
 
     private(set) var status: Status = {
         #if DEBUG
-        // Testing the iCloud button without a real sync: -KlipFakeSyncStatus syncing|stuck
+        // Testing the iCloud button without a real sync: -KlipFakeSyncStatus syncing|stuck|waiting|waitingStuck
         if ["syncing", "stuck"].contains(UserDefaults.standard.string(forKey: "KlipFakeSyncStatus")) { return .syncing }
+        if UserDefaults.standard.string(forKey: "KlipFakeSyncStatus") == "waiting" { return .waitingToUpload(.now.addingTimeInterval(-3 * 60)) }
+        if UserDefaults.standard.string(forKey: "KlipFakeSyncStatus") == "waitingStuck" { return .waitingToUpload(.now.addingTimeInterval(-20 * 60)) }
         #endif
         return isEnabled ? .syncing : .off
     }()
@@ -94,11 +106,33 @@ final class CloudSync {
     /// request and turn away every later one ("another request is active") until the app restarts.
     private static let stuckAfter: TimeInterval = 30 * 60
 
-    /// Whether the oldest running sync has gone on so long that only a restart will clear it.
+    /// Whether the oldest running sync, or a change waiting to upload, has gone on so long that only
+    /// a restart will clear it.
     func isStuck(now: Date) -> Bool {
+        if case .waitingToUpload = status { return pending.isStuck(now: now, ableSince: wasOnline ? ableSince : nil) }
         guard status == .syncing, let activity else { return false }
         return now.timeIntervalSince(activity.started) > Self.stuckAfter
     }
+
+    /// Changes made on this Mac that no finished upload has sent yet.
+    private var pending: PendingUpload = {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "KlipFakeSyncStatus") == "waitingStuck" { return PendingUpload(latest: .now.addingTimeInterval(-20 * 60)) }
+        #endif
+        return PendingUpload(latest: UserDefaults.standard.object(forKey: Prefs.iCloudWaitingChange) as? Date)
+    }()
+    /// When uploading last became possible: launch, wake or network back. A change that waited
+    /// through a night's sleep isn't stuck.
+    @ObservationIgnored private var ableSince: Date = {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "KlipFakeSyncStatus") == "waitingStuck" { return .distantPast }
+        #endif
+        return .now
+    }()
+    /// Most uploads start by themselves within a second; the status says Waiting only after this.
+    private static let waitingGrace: TimeInterval = 10
+    /// Runs while changes are waiting, to show it.
+    @ObservationIgnored private var uploadWatch: Task<Void, Never>?
 
     /// Called after each completed download, and when another Mac changes the history capacity.
     @ObservationIgnored var onImport: (() -> Void)?
@@ -130,6 +164,13 @@ final class CloudSync {
             guard let event = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event else { return }
             MainActor.assumeIsolated { self?.handle(event) }
         })
+        observers.append(NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { [weak self] note in
+            let syncs = Self.touchesSyncedModels(note.userInfo)
+            MainActor.assumeIsolated {
+                if syncs { self?.noteChange() }
+            }
+        })
+        watchUpload()
     }
 
     /// - Parameter storeWasEmpty: a new Mac waits for the capacity other Macs set instead of
@@ -144,7 +185,10 @@ final class CloudSync {
         })
 
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { AppModel.shared.sync.nudge("wake") }
+            MainActor.assumeIsolated {
+                AppModel.shared.sync.ableSince = .now
+                AppModel.shared.sync.nudge("wake")
+            }
         })
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { path in
@@ -204,6 +248,10 @@ final class CloudSync {
         }
         running[event.identifier] = nil
         updateActivity()
+        if event.type == .export, event.succeeded {
+            pending.uploaded(startedAt: event.startDate)
+            UserDefaults.standard.set(pending.latest, forKey: Prefs.iCloudWaitingChange)
+        }
         guard event.succeeded else {
             // Signed out of iCloud: the sync engine still runs and fails, and its raw error
             // ("Unable to initialize without an iCloud account (CKAccountStatusNoAccount)") would
@@ -218,7 +266,7 @@ final class CloudSync {
         lastSynced = end
         UserDefaults.standard.set(end, forKey: Prefs.iCloudLastSynced)
         // Another sync is still going (say, a long upload while a quick import finished): keep showing it.
-        if running.isEmpty { status = .upToDate(end) }
+        if running.isEmpty { status = settled(.upToDate(end)) }
         if event.type == .import {
             UserDefaults.standard.set(true, forKey: Prefs.iCloudImportedOnce)
             onImport?()
@@ -237,8 +285,55 @@ final class CloudSync {
         }
     }
 
+    // MARK: Changes waiting to upload
+
+    /// Whether a save changed anything that syncs; what stays on this Mac doesn't count.
+    nonisolated private static func touchesSyncedModels(_ info: [AnyHashable: Any]?) -> Bool {
+        let synced: Set = [Schema.entityName(for: ClipItem.self), Schema.entityName(for: Pinboard.self), Schema.entityName(for: SourceApp.self)]
+        let keys: [ModelContext.NotificationKey] = [.insertedIdentifiers, .updatedIdentifiers, .deletedIdentifiers]
+        return keys.contains { key in
+            (info?[key.rawValue] as? [PersistentIdentifier])?.contains { synced.contains($0.entityName) } ?? false
+        }
+    }
+
+    private func noteChange() {
+        pending.changed(at: .now)
+        UserDefaults.standard.set(pending.latest, forKey: Prefs.iCloudWaitingChange)
+        watchUpload()
+    }
+
+    /// `status`, unless it says up to date while changes are still waiting to go out.
+    private func settled(_ status: Status) -> Status {
+        if case .upToDate = status, let since = pending.since { return .waitingToUpload(since) }
+        return status
+    }
+
+    /// Says in the status that changes are waiting, until everything is uploaded.
+    private func watchUpload() {
+        guard uploadWatch == nil, pending.isWaiting else { return }
+        uploadWatch = Task { @MainActor [weak self] in
+            var wait = Self.waitingGrace
+            while true {
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, !Task.isCancelled else { return }
+                guard self.pending.isWaiting else { break }
+                // Copying often keeps a change waiting at any moment, so go by the oldest one's age.
+                let age = Date.now.timeIntervalSince(self.pending.since ?? .now)
+                if self.running.isEmpty, age >= Self.waitingGrace { self.status = self.settled(self.status) }
+                // A change just made is looked at again when its grace is over.
+                wait = age < Self.waitingGrace ? Self.waitingGrace - age : 30
+            }
+            self?.uploadWatch = nil
+        }
+    }
+
     /// The Syncing headline: "Uploading to iCloud · started 3 minutes ago".
+    /// While changes wait: "Waiting to upload · changed 3 minutes ago".
     func syncingTitle(now: Date) -> String {
+        if case .waitingToUpload(let since) = status {
+            let when = since.formatted(.relative(presentation: .named))
+            return isStuck(now: now) ? "Changes aren't uploading · changed \(when)" : "Waiting to upload · changed \(when)"
+        }
         guard let activity else { return "Syncing with iCloud…" }
         if isStuck(now: now) {
             return "iCloud sync is stuck · started \(activity.started.formatted(.relative(presentation: .named)))"
@@ -257,6 +352,8 @@ final class CloudSync {
         var lines: [String] = []
         if isStuck(now: now) {
             lines.append("Restart KlipLoft Mini to get it going again.")
+        } else if case .waitingToUpload = status {
+            lines.append("Your other devices don't have your latest changes yet.")
         } else if let activity, now.timeIntervalSince(activity.started) > Self.longSync {
             lines.append("Large histories can take several minutes. You can keep using KlipLoft Mini.")
         }
@@ -287,7 +384,7 @@ final class CloudSync {
     /// instead of staying on forever.
     private func settle(from before: Status) async {
         try? await Task.sleep(for: .seconds(4))
-        if status == .syncing, running.isEmpty { status = Self.settledStatus(from: before, lastSynced: lastSynced) }
+        if status == .syncing, running.isEmpty { status = settled(Self.settledStatus(from: before, lastSynced: lastSynced)) }
     }
 
     /// What an idle sync engine shows again: how the last sync ended. Still Syncing on a Mac that
@@ -295,7 +392,7 @@ final class CloudSync {
     static func settledStatus(from before: Status, lastSynced: Date?) -> Status {
         switch before {
         case .off, .upToDate, .failed: before
-        case .syncing, .noAccount: lastSynced.map(Status.upToDate) ?? .syncing
+        case .syncing, .waitingToUpload, .noAccount: lastSynced.map(Status.upToDate) ?? .syncing
         }
     }
 
@@ -314,7 +411,10 @@ final class CloudSync {
 
     private func networkChanged(online: Bool) {
         defer { wasOnline = online }
-        if online, !wasOnline { nudge("network back") }
+        if online, !wasOnline {
+            ableSince = .now
+            nudge("network back")
+        }
     }
 
     /// Nudges when neither a sync nor a nudge happened in the last 15 minutes.

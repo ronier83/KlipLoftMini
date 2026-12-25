@@ -285,6 +285,34 @@ final class BugFixTests: XCTestCase {
         XCTAssertEqual(CloudSync.settledStatus(from: .syncing, lastSynced: nil), .syncing)
     }
 
+    func testChangesWaitUntilAnUploadThatStartedAfterThem() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+        var pending = PendingUpload()
+        XCTAssertFalse(pending.isWaiting)
+        pending.changed(at: at(10))
+        pending.changed(at: at(20))
+        XCTAssertEqual(pending.since, at(10))
+        pending.uploaded(startedAt: at(5))
+        XCTAssertEqual(pending.since, at(10), "An upload from before the changes didn't send them")
+        pending.uploaded(startedAt: at(15))
+        XCTAssertEqual(pending.since, at(15), "Changed again while it ran")
+        pending.uploaded(startedAt: at(20))
+        XCTAssertFalse(pending.isWaiting)
+        XCTAssertNil(pending.latest)
+    }
+
+    func testWaitingChangesAreStuckOnlyWhileUploadingWasPossible() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let later = start.addingTimeInterval(PendingUpload.stuckAfter)
+        let pending = PendingUpload(latest: start)
+        XCTAssertTrue(pending.isStuck(now: later, ableSince: start))
+        XCTAssertFalse(pending.isStuck(now: later.addingTimeInterval(-1), ableSince: start))
+        XCTAssertFalse(pending.isStuck(now: later, ableSince: nil), "Offline")
+        XCTAssertFalse(pending.isStuck(now: later, ableSince: start.addingTimeInterval(60)), "Just woke up")
+        XCTAssertFalse(PendingUpload().isStuck(now: later, ableSince: start))
+    }
+
     func testOnlyALostConnectionIsRetried() {
         let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
         XCTAssertTrue(LinkPreviews.isConnectionLoss(offline))

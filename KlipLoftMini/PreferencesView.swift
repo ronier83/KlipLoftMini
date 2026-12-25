@@ -271,7 +271,7 @@ struct GeneralPreferencesView: View {
             case .noAccount:
                 Label("Sign in to iCloud in System Settings to sync", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-            case .syncing:
+            case .syncing, .waitingToUpload:
                 // A stuck sync turns orange with a Restart button.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     let stuck = model.sync.isStuck(now: context.date)
@@ -293,6 +293,8 @@ struct GeneralPreferencesView: View {
                     } icon: {
                         if stuck {
                             Image(systemName: "exclamationmark.icloud.fill")
+                        } else if model.sync.status != .syncing {
+                            Image(systemName: "icloud.and.arrow.up")
                         } else {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .symbolEffect(.rotate, isActive: true)
